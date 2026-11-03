@@ -34,6 +34,9 @@ _detector = MTCNN(
 _embedder = InceptionResnetV1(pretrained="vggface2").eval().to(DEVICE)
 
 
+import io
+from PIL import Image, ImageOps
+
 # ── public helpers ─────────────────────────────────────────────────────────────
 
 def decode_image(image_bytes: bytes, max_size: int = 800) -> np.ndarray:
@@ -58,32 +61,32 @@ def decode_image(image_bytes: bytes, max_size: int = 800) -> np.ndarray:
 def detect_faces(image_bytes: bytes) -> list[dict]:
     """
     Stage 1: Detect all faces in an image.
+    Supports EXIF-oriented and multi-angle smartphone photos.
 
     Returns a list of dicts, one per face:
         {
             "box":        [x1, y1, x2, y2],   # pixel coordinates
             "confidence": float,               # MTCNN detection confidence
-            "face_crop":  PIL.Image,           # aligned 160×160 crop (for embedding)
+            "face_crop":  torch.Tensor,        # aligned 160×160 crop (for embedding)
         }
 
     Returns an empty list when no face is found.
     """
-    bgr = decode_image(image_bytes)
-    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-    pil_img = Image.fromarray(rgb)
+    pil_img = load_image_rgb(image_bytes)
 
-    # boxes  → shape (N, 4)  or None
-    # probs  → shape (N,)    or None
-    # crops  → list of N tensors (C, 160, 160) or None
-    boxes, probs, landmarks = _detector.detect(pil_img, landmarks=True)
-    crops = _detector(pil_img)  # returns aligned tensor(s) or None
+    # Try natural/EXIF orientation first; fallback to rotations if not found
+    for angle in [0, 90, 270, 180]:
+        test_img = pil_img if angle == 0 else pil_img.rotate(angle, expand=True)
 
-    if boxes is None or crops is None:
-        return []
+        try:
+            boxes, probs = _detector.detect(test_img)
+            crops = _detector(test_img)
+        except Exception:
+            continue
 
-    # crops may be a single tensor (1 face) — normalise to list
-    if isinstance(crops, torch.Tensor) and crops.ndim == 3:
-        crops = crops.unsqueeze(0)
+        if boxes is not None and crops is not None and len(boxes) > 0:
+            if isinstance(crops, torch.Tensor) and crops.ndim == 3:
+                crops = crops.unsqueeze(0)
 
     count = min(len(boxes), len(crops))
     results = []
@@ -94,7 +97,7 @@ def detect_faces(image_bytes: bytes) -> list[dict]:
             "face_crop":  crops[i],   # tensor ready for the embedder
         })
 
-    return results
+    return []
 
 
 def get_embedding(face_crop: torch.Tensor) -> list[float]:

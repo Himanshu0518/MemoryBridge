@@ -75,5 +75,7 @@ class Patient(Base):
         passive_deletes=True,
     )
 
+    locations = relationship("Location", cascade="all, delete-orphan")
+
     def __repr__(self):
         return f"<Patient(name={self.name}, user_id={self.owner_id})>"
