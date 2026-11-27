@@ -51,7 +51,7 @@ function DiagnosisBadge({ level }: { level: string | null }) {
 }
 
 // ─── Add Patient Modal ────────────────────────────────────────────────────────
-function AddPatientModal({ onClose }: { onClose: () => void }) {
+function AddPatientModal({ onClose, onSuccess }: { onClose: () => void; onSuccess?: () => void }) {
   const [createPatient, { isLoading }] = useCreatePatientMutation();
   const {
     register, handleSubmit, setValue, watch,
@@ -87,16 +87,21 @@ function AddPatientModal({ onClose }: { onClose: () => void }) {
   };
 
   const onSubmit: SubmitHandler<CreatePatientFormValues> = async (data) => {
-    await createPatient({
-      name: data.name,
-      age: data.age as number | undefined,
-      diagnosis_level: (data.diagnosis_level === "" ? undefined : data.diagnosis_level) as ("mild" | "moderate" | "severe" | undefined),
-      home_latitude: data.home_latitude,
-      home_longitude: data.home_longitude,
-      safe_radius_meters: data.safe_radius_meters as number | undefined,
-      show_history_on_moderate: data.show_history_on_moderate,
-    }).unwrap();
-    onClose();
+    try {
+      await createPatient({
+        name: data.name,
+        age: data.age as number | undefined,
+        diagnosis_level: (data.diagnosis_level === "" ? undefined : data.diagnosis_level) as ("mild" | "moderate" | "severe" | undefined),
+        home_latitude: data.home_latitude,
+        home_longitude: data.home_longitude,
+        safe_radius_meters: data.safe_radius_meters as number | undefined,
+        show_history_on_moderate: data.show_history_on_moderate,
+      }).unwrap();
+      onSuccess?.();
+      onClose();
+    } catch (err) {
+      console.error("Failed to create patient:", err);
+    }
   };
 
   return (
@@ -257,7 +262,7 @@ function PatientCard({ patient }: { patient: Patient }) {
 
 // ─── Patients Page ────────────────────────────────────────────────────────────
 export default function PatientsPage() {
-  const { data, isLoading, isError } = useGetPatientsQuery();
+  const { data, isLoading, isError, refetch } = useGetPatientsQuery();
   const [showAdd, setShowAdd] = useState(false);
   const patients = data?.data ?? [];
 
@@ -333,7 +338,7 @@ export default function PatientsPage() {
         </div>
       )}
 
-      {showAdd && <AddPatientModal onClose={() => setShowAdd(false)} />}
+      {showAdd && <AddPatientModal onClose={() => setShowAdd(false)} onSuccess={() => refetch()} />}
     </div>
   );
 }

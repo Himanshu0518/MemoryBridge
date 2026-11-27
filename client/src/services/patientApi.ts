@@ -40,7 +40,7 @@ export const patientApi = api.injectEndpoints({
         method: "POST",
         body: payload,
       }),
-      invalidatesTags: [{ type: "Patient", id: "LIST" }],
+      invalidatesTags: [{ type: "Patient", id: "LIST" }, "Patient"],
     }),
 
     // ── PATCH /patients/:id ─────────────────────────────────────────────────
@@ -53,13 +53,13 @@ export const patientApi = api.injectEndpoints({
         method: "PATCH",
         body: payload,
       }),
-      invalidatesTags: (_result, _err, { id }) => [{ type: "Patient", id }],
+      invalidatesTags: (_result, _err, { id }) => [{ type: "Patient", id }, "Patient"],
     }),
 
     // ── DELETE /patients/:id ────────────────────────────────────────────────
     deletePatient: builder.mutation<ApiResponse<undefined>, number>({
       query: (id) => ({ url: `/patients/${id}`, method: "DELETE" }),
-      invalidatesTags: [{ type: "Patient", id: "LIST" }],
+      invalidatesTags: [{ type: "Patient", id: "LIST" }, "Patient"],
     }),
 
     // ── GET /patients/:patientId/persons ────────────────────────────────────
