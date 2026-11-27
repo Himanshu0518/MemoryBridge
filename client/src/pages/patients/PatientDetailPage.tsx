@@ -18,7 +18,6 @@ import {
   useStoreKnownFaceMutation,
   useStartPatientSessionMutation,
   useGetConversationsQuery,
-  useLazyGetFaceJobStatusQuery,
   useUpdatePatientMutation,
 } from "@/services";
 import type { Person } from "@/types";
@@ -56,8 +55,6 @@ function AddFaceModal({
   onClose: () => void;
 }) {
   const [storeKnownFace, { isLoading: isStoring }] = useStoreKnownFaceMutation();
-  const [getJobStatus] = useLazyGetFaceJobStatusQuery();
-  const [isPolling, setIsPolling] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
   const [file, setFile]       = useState<File | null>(null);
   const [fileError, setFileError] = useState("");
@@ -80,7 +77,7 @@ function AddFaceModal({
   const onSubmit = async (data: AddFaceForm) => {
     if (!file) { setFileError("Please select a photo."); return; }
     try {
-      const result = await storeKnownFace({ 
+      await storeKnownFace({ 
         patientId, 
         name: data.name, 
         relation: data.relation, 
@@ -88,36 +85,9 @@ function AddFaceModal({
         is_family: !!data.is_family,
         family_member_email: data.is_family ? (data.family_member_email || undefined) : undefined
       }).unwrap();
-      const personId = result.data?.person_id;
-      if (!personId) {
-        onClose();
-        return;
-      }
-
-      setIsPolling(true);
       
-      // Poll every 2 seconds
-      const pollInterval = setInterval(async () => {
-        try {
-          const statusRes = await getJobStatus(personId, false).unwrap();
-          const state = statusRes.data?.status;
-          
-          if (state === "completed") {
-            clearInterval(pollInterval);
-            setIsPolling(false);
-            onClose();
-          } else if (state === "error") {
-            clearInterval(pollInterval);
-            setIsPolling(false);
-            setFileError(statusRes.data?.error || "Failed to extract face embedding.");
-          }
-        } catch {
-          clearInterval(pollInterval);
-          setIsPolling(false);
-          setFileError("Error checking job status.");
-        }
-      }, 2000);
-
+      // Close modal immediately — embeddings are extracted asynchronously in the background
+      onClose();
     } catch (err: unknown) {
       const errData = (err as { data?: { message?: string; detail?: string | Array<{ msg?: string }> } })?.data;
       const detailStr = typeof errData?.detail === "string" ? errData.detail : errData?.detail?.[0]?.msg;
@@ -216,8 +186,8 @@ function AddFaceModal({
 
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
-            <Button type="submit" size="sm" disabled={isStoring || isPolling}>
-              {(isStoring || isPolling) ? <><Loader2 className="animate-spin" /> Registering…</> : "Register face"}
+            <Button type="submit" size="sm" disabled={isStoring}>
+              {isStoring ? <><Loader2 className="animate-spin" /> Registering…</> : "Register face"}
             </Button>
           </div>
         </form>
