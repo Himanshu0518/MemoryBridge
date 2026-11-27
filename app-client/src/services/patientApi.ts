@@ -8,6 +8,9 @@ import type {
   CreatePersonPayload,
   UpdatePersonPayload,
   TrackingLocation,
+  RoutineItem,
+  CreateRoutinePayload,
+  UpdateRoutinePayload,
 } from "@/types";
 
 export const patientApi = api.injectEndpoints({
@@ -136,6 +139,119 @@ export const patientApi = api.injectEndpoints({
         { type: "Location", id: `LIST-${patient_id}` },
       ],
     }),
+
+    // ── POST /tracking/patients/:patientId/test-alert ────────────────────────
+    testGeofenceAlert: builder.mutation<
+      { success: boolean; message: string; recipients: string[] },
+      number
+    >({
+      query: (patientId) => ({
+        url: `/tracking/patients/${patientId}/test-alert`,
+        method: "POST",
+      }),
+    }),
+
+    // ── POST /tracking/patients/:patientId/sos ───────────────────────────────
+    triggerSosAlert: builder.mutation<
+      { success: boolean; message: string; sms_count?: number },
+      { patient_id: number; latitude?: number; longitude?: number }
+    >({
+      query: ({ patient_id, ...payload }) => ({
+        url: `/tracking/patients/${patient_id}/sos`,
+        method: "POST",
+        body: payload,
+      }),
+      invalidatesTags: (_result, _err, { patient_id }) => [
+        { type: "Location", id: `LIST-${patient_id}` },
+      ],
+    }),
+
+    // ── POST /tracking/patients/:patientId/fall-detected ─────────────────────
+    triggerFallAlert: builder.mutation<
+      { success: boolean; message: string; sms_count?: number },
+      { patient_id: number; latitude?: number; longitude?: number }
+    >({
+      query: ({ patient_id, ...payload }) => ({
+        url: `/tracking/patients/${patient_id}/fall-detected`,
+        method: "POST",
+        body: payload,
+      }),
+      invalidatesTags: (_result, _err, { patient_id }) => [
+        { type: "Location", id: `LIST-${patient_id}` },
+      ],
+    }),
+
+    // ── GET /patients/:patientId/routines ─────────────────────────────────────
+    getRoutines: builder.query<ApiResponse<RoutineItem[]>, number>({
+      query: (patientId) => `/patients/${patientId}/routines`,
+      providesTags: (result, _err, patientId) =>
+        result?.data
+          ? [
+              ...result.data.map(({ id }) => ({ type: "Routine" as const, id })),
+              { type: "Routine", id: `LIST-${patientId}` },
+            ]
+          : [{ type: "Routine", id: `LIST-${patientId}` }],
+    }),
+
+    // ── POST /patients/:patientId/routines ────────────────────────────────────
+    createRoutine: builder.mutation<ApiResponse<RoutineItem>, CreateRoutinePayload>({
+      query: (payload) => ({
+        url: `/patients/${payload.patient_id}/routines`,
+        method: "POST",
+        body: {
+          title: payload.title,
+          category: payload.category,
+          time: payload.time,
+          dosage: payload.dosage,
+          instructions: payload.instructions,
+          days_of_week: payload.days_of_week ?? "daily",
+          is_active: payload.is_active ?? true,
+        },
+      }),
+      invalidatesTags: (_result, _err, { patient_id }) => [
+        { type: "Routine", id: `LIST-${patient_id}` },
+      ],
+    }),
+
+    // ── PATCH /patients/:patientId/routines/:routineId ────────────────────────
+    updateRoutine: builder.mutation<ApiResponse<RoutineItem>, UpdateRoutinePayload>({
+      query: ({ patient_id, routine_id, ...body }) => ({
+        url: `/patients/${patient_id}/routines/${routine_id}`,
+        method: "PATCH",
+        body,
+      }),
+      invalidatesTags: (_result, _err, { patient_id, routine_id }) => [
+        { type: "Routine", id: routine_id },
+        { type: "Routine", id: `LIST-${patient_id}` },
+      ],
+    }),
+
+    // ── DELETE /patients/:patientId/routines/:routineId ───────────────────────
+    deleteRoutine: builder.mutation<ApiResponse<void>, { patient_id: number; routine_id: number }>({
+      query: ({ patient_id, routine_id }) => ({
+        url: `/patients/${patient_id}/routines/${routine_id}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: (_result, _err, { patient_id, routine_id }) => [
+        { type: "Routine", id: routine_id },
+        { type: "Routine", id: `LIST-${patient_id}` },
+      ],
+    }),
+
+    // ── POST /patients/:patientId/routines/:routineId/complete ────────────────
+    completeRoutine: builder.mutation<
+      ApiResponse<RoutineItem>,
+      { patient_id: number; routine_id: number }
+    >({
+      query: ({ patient_id, routine_id }) => ({
+        url: `/patients/${patient_id}/routines/${routine_id}/complete`,
+        method: "POST",
+      }),
+      invalidatesTags: (_result, _err, { patient_id, routine_id }) => [
+        { type: "Routine", id: routine_id },
+        { type: "Routine", id: `LIST-${patient_id}` },
+      ],
+    }),
   }),
   overrideExisting: false,
 });
@@ -152,4 +268,12 @@ export const {
   useDeletePersonMutation,
   useGetLocationsQuery,
   useRecordLocationMutation,
+  useTestGeofenceAlertMutation,
+  useTriggerSosAlertMutation,
+  useTriggerFallAlertMutation,
+  useGetRoutinesQuery,
+  useCreateRoutineMutation,
+  useUpdateRoutineMutation,
+  useDeleteRoutineMutation,
+  useCompleteRoutineMutation,
 } = patientApi;

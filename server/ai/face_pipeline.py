@@ -17,21 +17,34 @@ from PIL import Image
 from facenet_pytorch import MTCNN, InceptionResnetV1
 import torch
 
-# ── device ────────────────────────────────────────────────────────────────────
+# ── device & threading ────────────────────────────────────────────────────────
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+if DEVICE.type == "cpu":
+    torch.set_num_threads(1)
 
-# ── models (loaded once at import time) ───────────────────────────────────────
-# MTCNN: detects faces and returns aligned 160×160 crops ready for FaceNet
-_detector = MTCNN(
-    image_size=160,
-    margin=0,               # Tightly crop face; ignore clothing and background
-    keep_all=True,          # return ALL faces in the image, not just the best one
-    device=DEVICE,
-    post_process=True,      # normalise pixel values for FaceNet
-)
+# ── models (lazy loaded on first use to avoid high memory usage on startup) ────
+_detector = None
+_embedder = None
 
-# InceptionResnetV1 pretrained on VGGFace2 → 512-dimensional embeddings
-_embedder = InceptionResnetV1(pretrained="vggface2").eval().to(DEVICE)
+
+def get_detector() -> MTCNN:
+    global _detector
+    if _detector is None:
+        _detector = MTCNN(
+            image_size=160,
+            margin=0,               # Tightly crop face; ignore clothing and background
+            keep_all=True,          # return ALL faces in the image, not just the best one
+            device=DEVICE,
+            post_process=True,      # normalise pixel values for FaceNet
+        )
+    return _detector
+
+
+def get_embedder() -> InceptionResnetV1:
+    global _embedder
+    if _embedder is None:
+        _embedder = InceptionResnetV1(pretrained="vggface2").eval().to(DEVICE)
+    return _embedder
 
 
 import io
@@ -61,7 +74,6 @@ def decode_image(image_bytes: bytes, max_size: int = 800) -> np.ndarray:
 def detect_faces(image_bytes: bytes) -> list[dict]:
     """
     Stage 1: Detect all faces in an image.
-    Supports EXIF-oriented and multi-angle smartphone photos.
 
     Returns a list of dicts, one per face:
         {
@@ -72,21 +84,22 @@ def detect_faces(image_bytes: bytes) -> list[dict]:
 
     Returns an empty list when no face is found.
     """
-    pil_img = load_image_rgb(image_bytes)
+    bgr = decode_image(image_bytes)
+    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+    pil_img = Image.fromarray(rgb)
 
-    # Try natural/EXIF orientation first; fallback to rotations if not found
-    for angle in [0, 90, 270, 180]:
-        test_img = pil_img if angle == 0 else pil_img.rotate(angle, expand=True)
+    detector = get_detector()
+    try:
+        boxes, probs = detector.detect(pil_img)
+        crops = detector(pil_img)
+    except Exception:
+        return []
 
-        try:
-            boxes, probs = _detector.detect(test_img)
-            crops = _detector(test_img)
-        except Exception:
-            continue
+    if boxes is None or crops is None:
+        return []
 
-        if boxes is not None and crops is not None and len(boxes) > 0:
-            if isinstance(crops, torch.Tensor) and crops.ndim == 3:
-                crops = crops.unsqueeze(0)
+    if isinstance(crops, torch.Tensor) and crops.ndim == 3:
+        crops = crops.unsqueeze(0)
 
     count = min(len(boxes), len(crops))
     results = []
@@ -97,7 +110,7 @@ def detect_faces(image_bytes: bytes) -> list[dict]:
             "face_crop":  crops[i],   # tensor ready for the embedder
         })
 
-    return []
+    return results
 
 
 def get_embedding(face_crop: torch.Tensor) -> list[float]:
@@ -108,10 +121,11 @@ def get_embedding(face_crop: torch.Tensor) -> list[float]:
 
     Returns a plain Python list of 512 floats (ready to store in pgvector).
     """
+    embedder = get_embedder()
     with torch.no_grad():
         # embedder expects a batch → unsqueeze adds the batch dimension
         tensor = face_crop.unsqueeze(0).to(DEVICE)
-        embedding = _embedder(tensor)           # shape (1, 512)
+        embedding = embedder(tensor)           # shape (1, 512)
         embedding = embedding.squeeze(0)        # shape (512,)
 
         # L2-normalise so cosine similarity == dot product later

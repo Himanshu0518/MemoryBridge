@@ -31,9 +31,11 @@ import {
     ShieldCheckIcon,
     ChatBubbleLeftRightIcon,
     CpuChipIcon,
+    MapPinIcon,
 } from "react-native-heroicons/outline";
 import { Text } from "@/components/ui/text";
 import { Blob } from "@/components/ui/blob";
+import { RoutineScheduleSection } from "@/components/RoutineScheduleSection";
 import {
     useGetPatientQuery,
     useGetPersonsQuery,
@@ -976,6 +978,15 @@ export default function PatientDetail() {
                             <Text className="text-sm font-semibold text-foreground">Add face</Text>
                         </TouchableOpacity>
                     </View>
+                    <TouchableOpacity
+                        onPress={() => router.push(`/(tabs)/Tracking?patientId=${patientId}`)}
+                        className="flex-row items-center justify-center gap-1.5 rounded-xl border border-border bg-white py-3"
+                    >
+                        <MapPinIcon size={16} color="#0C0F1A" strokeWidth={1.75} />
+                        <Text className="text-sm font-semibold text-foreground">
+                            Live tracking, SOS & geofence
+                        </Text>
+                    </TouchableOpacity>
                 </View>
 
                 {/* Stats */}
@@ -1078,6 +1089,9 @@ export default function PatientDetail() {
                                 </TouchableOpacity>
                             </View>
                         )}
+
+                        {/* Daily routine & medications */}
+                        <RoutineScheduleSection patientId={patientId} />
 
                         {/* Conversations */}
                         <ConversationsSection patientId={patientId} />

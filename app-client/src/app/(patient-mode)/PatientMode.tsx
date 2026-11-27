@@ -37,6 +37,7 @@ import {
     ArrowRightOnRectangleIcon,
     LockClosedIcon,
     TrashIcon,
+    BoltIcon,
 } from "react-native-heroicons/outline";
 import { Text } from "@/components/ui/text";
 import { useAppSelector, useAppDispatch } from "@/store/hooks";
@@ -55,6 +56,10 @@ import { useRecordLocationMutation } from "@/services/patientApi";
 import { useVerifyCaregiverMutation } from "@/services/userApi";
 import { useExitPatientSessionMutation } from "@/services/patientSessionApi";
 import { useTranscription } from "@/hooks/useTranscription";
+import { useFallDetection } from "@/hooks/useFallDetection";
+import { useRoutineReminders } from "@/hooks/useRoutineReminders";
+import { EmergencySOSModal, type CrisisType } from "@/components/EmergencySOSModal";
+import { TodayScheduleCard } from "@/components/TodayScheduleCard";
 import { BASE_URL } from "@/services/api";
 import type { MatchFaceData } from "@/types";
 
@@ -1108,7 +1113,17 @@ export default function PatientMode() {
         imageUrl?: string;
     } | null>(null);
     const [showExitGuard, setShowExitGuard] = useState(false);
+    const [crisisType, setCrisisType] = useState<CrisisType | null>(null);
     const [recordLocation] = useRecordLocationMutation();
+
+    // Sudden impact followed by stillness opens the fall-confirmation countdown.
+    useFallDetection({
+        enabled: !!session,
+        onFallDetected: useCallback(() => setCrisisType("fall"), []),
+    });
+
+    // Speak medication/routine reminders as they become due.
+    useRoutineReminders(session?.patientId ?? 0, !!session);
 
     const hour = new Date().getHours();
     const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
@@ -1288,6 +1303,25 @@ export default function PatientMode() {
                     </TouchableOpacity>
                 </View>
 
+                {/* ── One-touch emergency SOS ── */}
+                <TouchableOpacity
+                    onPress={() => setCrisisType("sos")}
+                    className="flex-row items-center justify-center gap-3 rounded-2xl bg-rose-600 px-4 py-4"
+                    accessibilityRole="button"
+                    accessibilityLabel="Emergency SOS Help"
+                >
+                    <BoltIcon size={22} color="#FFFFFF" strokeWidth={2} />
+                    <View className="min-w-0 flex-1">
+                        <Text className="text-base font-bold text-white">SOS Help</Text>
+                        <Text className="text-[11px] text-white/80">
+                            Tap to alert your caregiver and family with your location
+                        </Text>
+                    </View>
+                </TouchableOpacity>
+
+                {/* ── Today's medication & routine schedule ── */}
+                <TodayScheduleCard patientId={session.patientId} />
+
                 {/* ── LEFT: Conversation panel ── */}
                 <View className="flex-row items-center gap-2">
                     <ChatBubbleLeftRightIcon size={16} color="#6B7897" strokeWidth={2} />
@@ -1358,6 +1392,16 @@ export default function PatientMode() {
 
             {/* ── Logout guard modal ── */}
             {showExitGuard && <LogoutGuardModal onCancel={() => setShowExitGuard(false)} />}
+
+            {/* ── Emergency SOS / fall countdown modal ── */}
+            {crisisType && (
+                <EmergencySOSModal
+                    patientId={session.patientId}
+                    patientName={session.patientName}
+                    type={crisisType}
+                    onClose={() => setCrisisType(null)}
+                />
+            )}
         </KeyboardAvoidingView>
     );
 }

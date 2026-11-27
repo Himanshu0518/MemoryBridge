@@ -109,7 +109,8 @@ def get_job_status(person_id: int, db: Session = Depends(get_db)):
         if len(person.embeddings) > 0:
             return ApiResponse(success=True, message="Completed", data={"status": "completed"})
         else:
-            return ApiResponse(success=False, message="Unknown state", data={"status": "error", "error": "Unknown background state"})
+            # Person exists, embeddings are currently being generated in background
+            return ApiResponse(success=True, message="Processing in background", data={"status": "processing"})
     
     return ApiResponse(success=True, message="Status fetched", data=job)
 

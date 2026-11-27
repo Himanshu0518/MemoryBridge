@@ -10,6 +10,7 @@ import {
     Pressable,
 } from "react-native";
 import { useRouter } from "expo-router";
+import * as Location from "expo-location";
 import {
     PlusIcon,
     UserIcon,
@@ -18,6 +19,7 @@ import {
     ExclamationTriangleIcon,
     CpuChipIcon,
     ChartBarIcon,
+    MapPinIcon,
 } from "react-native-heroicons/outline";
 import { Text } from "@/components/ui/text";
 import { Blob } from "@/components/ui/blob";
@@ -57,7 +59,16 @@ function AddPatientModal({ onClose }: { onClose: () => void }) {
     const [name, setName] = useState("");
     const [age, setAge] = useState("");
     const [diagnosis, setDiagnosis] = useState<"" | "mild" | "moderate" | "severe">("");
-    const [errors, setErrors] = useState<{ name?: string; age?: string }>({});
+    const [homeLat, setHomeLat] = useState("");
+    const [homeLng, setHomeLng] = useState("");
+    const [safeRadius, setSafeRadius] = useState("100");
+    const [locating, setLocating] = useState(false);
+    const [errors, setErrors] = useState<{
+        name?: string;
+        age?: string;
+        geo?: string;
+        radius?: string;
+    }>({});
     const [serverError, setServerError] = useState<string | null>(null);
 
     const validate = (): boolean => {
@@ -66,18 +77,58 @@ function AddPatientModal({ onClose }: { onClose: () => void }) {
         if (age && (isNaN(Number(age)) || Number(age) < 0 || Number(age) > 120)) {
             next.age = "Enter an age between 0 and 120";
         }
+        const hasLat = homeLat.trim().length > 0;
+        const hasLng = homeLng.trim().length > 0;
+        if (hasLat !== hasLng) {
+            next.geo = "Enter both latitude and longitude (or leave both empty)";
+        } else if (hasLat && (isNaN(Number(homeLat)) || isNaN(Number(homeLng)))) {
+            next.geo = "Coordinates must be numbers";
+        }
+        if (safeRadius && (isNaN(Number(safeRadius)) || Number(safeRadius) < 10)) {
+            next.radius = "Safe radius must be at least 10 meters";
+        }
         setErrors(next);
         return Object.keys(next).length === 0;
+    };
+
+    const useCurrentLocation = async () => {
+        setServerError(null);
+        setLocating(true);
+        try {
+            const { status } = await Location.requestForegroundPermissionsAsync();
+            if (status !== "granted") {
+                setServerError("Location permission denied. Enter the home coordinates manually.");
+                return;
+            }
+            const position = await Location.getCurrentPositionAsync({
+                accuracy: Location.Accuracy.High,
+            });
+            setHomeLat(position.coords.latitude.toFixed(6));
+            setHomeLng(position.coords.longitude.toFixed(6));
+            setErrors((e) => ({ ...e, geo: undefined }));
+        } catch {
+            setServerError("Could not read the current location. Enter the coordinates manually.");
+        } finally {
+            setLocating(false);
+        }
     };
 
     const onSubmit = async () => {
         setServerError(null);
         if (!validate()) return;
+        const hasHome = homeLat.trim().length > 0 && homeLng.trim().length > 0;
         try {
             await createPatient({
                 name: name.trim(),
                 ...(age ? { age: Number(age) } : {}),
                 ...(diagnosis ? { diagnosis_level: diagnosis } : {}),
+                ...(hasHome
+                    ? {
+                          home_latitude: String(Number(homeLat)),
+                          home_longitude: String(Number(homeLng)),
+                      }
+                    : {}),
+                ...(safeRadius ? { safe_radius_meters: Number(safeRadius) } : {}),
             }).unwrap();
             onClose();
         } catch (err: unknown) {
@@ -108,7 +159,12 @@ function AddPatientModal({ onClose }: { onClose: () => void }) {
                         </Text>
                     </View>
 
-                    <View className="gap-4 px-6 py-5">
+                    <ScrollView
+                        style={{ maxHeight: 540, flexGrow: 0 }}
+                        contentContainerStyle={{ gap: 16, paddingHorizontal: 24, paddingVertical: 20 }}
+                        keyboardShouldPersistTaps="handled"
+                        showsVerticalScrollIndicator={false}
+                    >
                         {serverError && (
                             <View className="flex-row items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3">
                                 <ExclamationTriangleIcon size={16} color="#DC2626" />
@@ -168,6 +224,82 @@ function AddPatientModal({ onClose }: { onClose: () => void }) {
                             </View>
                         </View>
 
+                        {/* Home location (geofence) */}
+                        <View className="gap-2 rounded-xl border border-border p-3">
+                            <View className="flex-row items-center justify-between">
+                                <Text className="text-sm font-semibold text-foreground">
+                                    Home location (geofence)
+                                </Text>
+                                <TouchableOpacity
+                                    onPress={useCurrentLocation}
+                                    disabled={locating}
+                                    className="flex-row items-center gap-1 rounded-lg bg-primary/10 px-2.5 py-1.5"
+                                >
+                                    {locating ? (
+                                        <ActivityIndicator size="small" color="#208AEF" />
+                                    ) : (
+                                        <MapPinIcon size={12} color="#208AEF" strokeWidth={2} />
+                                    )}
+                                    <Text className="text-xs font-semibold text-primary">Use current</Text>
+                                </TouchableOpacity>
+                            </View>
+                            <Text className="text-xs text-muted-foreground">
+                                Used for live tracking and safe-zone breach alerts.
+                            </Text>
+                            <View className="flex-row gap-3">
+                                <View className="flex-1">
+                                    <Text className="mb-1 text-xs text-muted-foreground">Latitude</Text>
+                                    <TextInput
+                                        style={styles.textInput}
+                                        placeholder="28.7041"
+                                        value={homeLat}
+                                        onChangeText={(t) => {
+                                            setHomeLat(t);
+                                            setErrors((e) => ({ ...e, geo: undefined }));
+                                        }}
+                                        keyboardType="numbers-and-punctuation"
+                                        autoCapitalize="none"
+                                    />
+                                </View>
+                                <View className="flex-1">
+                                    <Text className="mb-1 text-xs text-muted-foreground">Longitude</Text>
+                                    <TextInput
+                                        style={styles.textInput}
+                                        placeholder="77.1025"
+                                        value={homeLng}
+                                        onChangeText={(t) => {
+                                            setHomeLng(t);
+                                            setErrors((e) => ({ ...e, geo: undefined }));
+                                        }}
+                                        keyboardType="numbers-and-punctuation"
+                                        autoCapitalize="none"
+                                    />
+                                </View>
+                            </View>
+                            {errors.geo && (
+                                <Text className="text-xs text-destructive">{errors.geo}</Text>
+                            )}
+                            <View>
+                                <Text className="mb-1 text-xs text-muted-foreground">
+                                    Safe radius (meters)
+                                </Text>
+                                <TextInput
+                                    style={styles.textInput}
+                                    placeholder="100"
+                                    value={safeRadius}
+                                    onChangeText={(t) => {
+                                        setSafeRadius(t);
+                                        setErrors((e) => ({ ...e, radius: undefined }));
+                                    }}
+                                    keyboardType="number-pad"
+                                    maxLength={5}
+                                />
+                                {errors.radius && (
+                                    <Text className="mt-1 text-xs text-destructive">{errors.radius}</Text>
+                                )}
+                            </View>
+                        </View>
+
                         <View className="flex-row justify-end gap-2 pt-2">
                             <TouchableOpacity onPress={onClose} className="rounded-xl border border-border px-4 py-2.5">
                                 <Text className="text-sm font-semibold text-muted-foreground">Cancel</Text>
@@ -184,7 +316,7 @@ function AddPatientModal({ onClose }: { onClose: () => void }) {
                                 )}
                             </TouchableOpacity>
                         </View>
-                    </View>
+                    </ScrollView>
                 </View>
             </View>
         </Modal>

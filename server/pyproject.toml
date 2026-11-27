@@ -1,7 +1,7 @@
 [project]
 name = "server"
 version = "0.1.0"
-requires-python = ">=3.13"
+requires-python = ">=3.13, <3.14"
 dependencies = [
     "alembic>=1.18.4",
     "bcrypt==4.0.1",
@@ -25,4 +25,5 @@ dependencies = [
     "langchain-google-genai>=2.1.0",
     "psycopg[binary]>=3.2.0",
     "cloudinary>=1.44.1",
+    "langchain-groq>=1.1.2",
 ]
